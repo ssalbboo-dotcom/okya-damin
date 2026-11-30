@@ -76,6 +76,9 @@
   .decstat .v div{display:flex;flex-direction:column;}
   .decstat .v span{font-size:11px;color:var(--ink-soft);}
   .decstat .v b{font-family:'IBM Plex Mono',monospace;font-size:20px;color:var(--ink);}
+  .drop-btn{border-color:#C9C4B8;color:var(--ink-soft);}
+  .drop-btn.on{background:#5B584F;border-color:#5B584F;color:#fff;}
+  .drop-note{background:#F1EFE8;border:1px dashed #C9C4B8;border-radius:8px;padding:8px 12px;font-size:13px;color:var(--ink-soft);margin:0 0 10px;}
   .stat-tbl{border-collapse:collapse;margin-top:8px;font-size:12px;}
   .stat-tbl th,.stat-tbl td{border:1px solid var(--line);padding:4px 10px;text-align:center;white-space:nowrap;}
   .stat-tbl th{background:rgba(0,0,0,.03);color:var(--ink-soft);font-weight:600;}
@@ -243,12 +246,13 @@
         <button data-v="all" class="on">전체</button><button data-v="일반">일반전형</button><button data-v="지역">지역전형</button>
       </div>
       <select id="decFilter">
-        <option value="">확정여부 전체</option><option>확정</option><option>고민중</option><option>기다림</option><option>포기</option><option value="none">미선택</option>
+        <option value="">확정여부 전체</option><option>확정</option><option>고민중</option><option>기다림</option><option value="none">미선택</option>
       </select>
       <select id="sortSel">
         <option value="upload" selected>최근 업로드 순</option><option value="total">전형총점 높은 순</option><option value="recent">최근 입력 순</option><option value="name">이름 순</option>
       </select>
       <input type="text" id="searchInput" placeholder="이름 · 중학교 검색">
+      <button class="btn ghost small drop-btn" id="dropBtn" type="button">포기자</button>
     </div>
     <div class="filter-row">
       <select id="genderFilter"><option value="">성별 전체</option><option>남</option><option>여</option></select>
@@ -479,6 +483,7 @@ const LOG_WILL = ['강함','상','중상','중','중하','하'];
 
 let scores = [], responses = [], logs = [];
 let view = 'all', search = '', decFilter = '', sortMode = 'upload';
+let showDropped = false;   // ‘포기자’ 목록 보기
 let genderF = '', regionF = '', pctMin = null, pctMax = null, totMin = null, totMax = null;
 let editing = null;       // {id|null, d}
 let openCounsel = null;   // 상담기록 창에 열린 학생 id
@@ -606,7 +611,9 @@ function importCandidates(name){
 // ---------- 목록 ----------
 function sortedList(){
   const items = scores.map(d => ({ d, c: calc(d) }));
-  let list = items.filter(x => view==='all' || x.d.track===view);
+  // 포기한 학생은 기본 목록에서 빼고, ‘포기자’ 버튼을 눌렀을 때만 따로 보여준다
+  let list = items.filter(x => showDropped ? x.d.decision==='포기' : x.d.decision!=='포기');
+  list = list.filter(x => view==='all' || x.d.track===view);
   if(decFilter) list = list.filter(x => decFilter==='none' ? !x.d.decision : x.d.decision===decFilter);
   if(search) list = list.filter(x => (x.d.name||'').includes(search) || (x.d.school||'').includes(search));
   if(genderF) list = list.filter(x => x.d.gender===genderF);
@@ -658,22 +665,28 @@ function render(){
   renderDecStat();
   fillRegions();
   const list = sortedList();
-  const filtered = list.length !== scores.length;
-  $('#filterCount').textContent = filtered && scores.length ? `${scores.length}명 중 ${list.length}명 표시` : '';
-  const cnt = t => scores.filter(d => d.track===t).length;
-  const dc = v => scores.filter(d => d.decision===v).length;
+  const active = scores.filter(d => d.decision!=='포기');          // 현황 숫자에는 포기자 제외
+  const dropped = scores.length - active.length;
+  const base = showDropped ? dropped : active.length;
+  $('#filterCount').textContent = list.length !== base && base ? `${base}명 중 ${list.length}명 표시` : '';
+  const dropBtn = $('#dropBtn');
+  dropBtn.textContent = showDropped ? `← 전체 학생으로 (포기자 ${dropped}명 보는 중)` : `포기자 ${dropped}명`;
+  dropBtn.classList.toggle('on', showDropped);
+  const cnt = t => active.filter(d => d.track===t).length;
+  const dc = v => active.filter(d => d.decision===v).length;
   $('#stats').innerHTML = `
-    <span>접수 <b>${scores.length}</b>명</span>
+    <span>접수 <b>${active.length}</b>명</span>
     <span>지역 <b>${cnt('지역')}</b> / 정원 <b>${QUOTA['지역']}</b></span>
     <span>일반 <b>${cnt('일반')}</b> / 정원 <b>${QUOTA['일반']}</b></span>
-    <span>확정 <b>${dc('확정')}</b> · 고민중 <b>${dc('고민중')}</b> · 기다림 <b>${dc('기다림')}</b> · 포기 <b>${dc('포기')}</b></span>
-    <span>검토 완료 <b>${scores.filter(d=>d.checked).length}</b></span>`;
+    <span>확정 <b>${dc('확정')}</b> · 고민중 <b>${dc('고민중')}</b> · 기다림 <b>${dc('기다림')}</b></span>
+    <span>검토 완료 <b>${active.filter(d=>d.checked).length}</b></span>`;
 
+  const note = showDropped ? `<p class="drop-note">포기한 학생 목록이에요. <b>확정여부</b>를 기다림·고민중·확정으로 바꾸면 전체 학생 목록으로 돌아가요.</p>` : '';
   if(!list.length){
-    $('#listWrap').innerHTML = `<p class="empty">${scores.length ? '조건에 맞는 학생이 없습니다.' : '아직 입력된 성적이 없습니다. ‘+ 학생 성적 입력’을 눌러 시작하세요.'}</p>`;
+    $('#listWrap').innerHTML = note + `<p class="empty">${showDropped ? '포기한 학생이 없습니다.' : scores.length ? '조건에 맞는 학생이 없습니다.' : '아직 입력된 성적이 없습니다. ‘+ 학생 성적 입력’을 눌러 시작하세요.'}</p>`;
     return;
   }
-  $('#listWrap').innerHTML = `<div class="table-scroll"><table class="list">
+  $('#listWrap').innerHTML = note + `<div class="table-scroll"><table class="list">
     <thead><tr><th style="text-align:center">순번</th><th class="col-upload">업로드날짜</th><th class="center">이름</th><th class="center">성별</th><th class="center">전형구분</th><th>중학교</th><th class="col-region">지역</th><th>학생 연락처</th><th>학부모 연락처</th>
       <th class="num">석차백분위</th><th class="num">백분위총점</th><th class="num">지정과목</th><th class="num">전형총점</th>
       <th>확정여부</th><th>상태</th><th>상담기록</th><th class="center">문자확인</th></tr></thead>
@@ -971,27 +984,58 @@ $('#fQuick').addEventListener('keydown', e => { if(e.key==='Enter'){ e.preventDe
 $('#addBtn').onclick = () => openEditor(null);
 
 // ---------- 상담기록 창 ----------
-function openCounselModal(id){ openCounsel = id; editLogId = null; drawCounsel(true); $('#cScrim').hidden = false; $('#cModal').hidden = false; }
-function closeCounsel(){ openCounsel = null; editLogId = null; $('#cScrim').hidden = true; $('#cModal').hidden = true; }
+function openCounselModal(id){ openCounsel = id; editLogId = null; counselBuiltFor = null; drawCounsel(true); $('#cScrim').hidden = false; $('#cModal').hidden = false; }
+function closeCounsel(){ openCounsel = null; editLogId = null; counselBuiltFor = null; $('#cScrim').hidden = true; $('#cModal').hidden = true; }
 $('#cScrim').onclick = closeCounsel;
+// 다른 선생님이 저장해서 화면이 새로 그려져도, 지금 쓰고 있는 "새 상담" 칸과 "수정 중" 칸은 다시 만들지 않는다
+// (예전에는 창 전체를 다시 그려서 입력 중이던 칸의 커서·한글 입력이 끊기고 내용이 사라질 수 있었음)
+let counselBuiltFor = null;
 function drawCounsel(resetForm){
   const d = scores.find(x => x.id===openCounsel);
   if(!d){ closeCounsel(); return; }
   const c = calc(d), L = logsOf(d);
   const m = $('#cModal');
-  // 입력 중인 새 상담 내용은 다시 그려도 유지
-  const keep = {};
-  const keepEdit = {};
-  if(!resetForm){
-    m.querySelectorAll('[data-nl]').forEach(el => keep[el.dataset.nl] = el.value);
-    m.querySelectorAll('[data-el]').forEach(el => keepEdit[el.dataset.el] = el.value);
-  }
   const last = L[L.length-1] || {};
-  const val = (k, def) => keep[k] ?? def;
   const opt = (arr, v) => '<option value="">선택</option>' + arr.map(x => `<option ${v===x?'selected':''}>${x}</option>`).join('');
-  m.innerHTML = `
-    <div class="chead"><h3>${esc(d.name)} 상담기록</h3><button class="btn ghost small" id="cClose">닫기</button></div>
+
+  // 1) 창 뼈대 + 새 상담 입력칸: 창을 처음 열 때만 만든다
+  if(counselBuiltFor !== d.id || !m.querySelector('#cList')){
+    counselBuiltFor = d.id;
+    m.innerHTML = `
+    <div class="chead"><h3 id="cTitle"></h3><button class="btn ghost small" id="cClose">닫기</button></div>
     <div class="cbody">
+      <div id="cInfo"></div>
+      <div>
+        <p class="sec-title" style="margin-bottom:8px" id="cCount"></p>
+        <div class="loglist" id="cList"></div>
+      </div>
+      <div class="newlog">
+        <p class="sec-title" style="margin:0">새 상담 쓰기</p>
+        <div class="grid3">
+          <div class="field"><label>상담유형</label><select data-nl="consultType">${opt(LOG_TYPE, '전화')}</select></div>
+          <div class="field"><label>상담날짜</label><input type="date" data-nl="date" value="${esc(today())}"></div>
+          <div class="field"><label>입학의지</label><select data-nl="admissionWill">${opt(LOG_WILL, last.admissionWill||'')}</select></div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label>내담자</label><input type="text" data-nl="visitor" value="${esc(last.visitor||'')}" placeholder="예: 학부모(모)"></div>
+          <div class="field"><label>상담자</label><input type="text" data-nl="counselor" value="${esc(last.counselor||'')}"></div>
+        </div>
+        <div class="field"><label>상담 내용</label><textarea data-nl="summary" style="min-height:90px"></textarea></div>
+        <div style="display:flex;justify-content:flex-end"><button class="btn" id="nlSave">상담 저장</button></div>
+      </div>
+    </div>`;
+    $('#cClose').onclick = closeCounsel;
+    $('#nlSave').onclick = () => { const cur = scores.find(x => x.id===openCounsel); if(cur) saveLog(cur); };
+  } else if(resetForm){
+    // 저장 직후: 상담 내용만 비우고 날짜는 오늘로
+    m.querySelector('[data-nl="summary"]').value = '';
+    m.querySelector('[data-nl="date"]').value = today();
+    const btn = $('#nlSave'); btn.disabled = false; btn.textContent = '상담 저장';
+  }
+
+  // 2) 학생 정보 (입력칸이 없어 언제 다시 그려도 됨)
+  $('#cTitle').textContent = `${d.name} 상담기록`;
+  $('#cInfo').innerHTML = `
       <div class="infogrid">
         <div><span>이름</span><b>${esc(d.name)}</b></div>
         <div><span>성별</span><b>${esc(d.gender)||'—'}</b></div>
@@ -1003,61 +1047,54 @@ function drawCounsel(resetForm){
         <div><span>전형총점</span><b class="mono">${fmt(c.total)}</b></div>
         <div><span>확정여부</span>${decSelect(d.id, d.decision||'')}</div>
       </div>
-      ${(d.photos||[]).length ? `<div class="photos-box"><b style="font-size:12px;color:var(--ink-soft)">성적표 사진</b>${photoLinks(d)}</div>` : ''}
+      ${(d.photos||[]).length ? `<div class="photos-box" style="margin-top:12px"><b style="font-size:12px;color:var(--ink-soft)">성적표 사진</b>${photoLinks(d)}</div>` : ''}`;
+  $('#cInfo').querySelector('[data-dec]').onchange = e => setDecision(d.id, e.target.value);
 
-      <div>
-        <p class="sec-title" style="margin-bottom:8px">상담 기록 ${L.length}건</p>
-        <div class="loglist">${L.length ? L.map((l,i) => l.id===editLogId ? `<div class="logitem editing">
-          <div class="lh"><b>${i+1}차 수정 중</b></div>
-          <div class="grid3">
-            <div class="field"><label>상담유형</label><select data-el="consultType">${opt(LOG_TYPE, keepEdit.consultType ?? l.consultType ?? '')}</select></div>
-            <div class="field"><label>상담날짜</label><input type="date" data-el="date" value="${esc(keepEdit.date ?? l.date ?? '')}"></div>
-            <div class="field"><label>입학의지</label><select data-el="admissionWill">${opt(LOG_WILL, keepEdit.admissionWill ?? l.admissionWill ?? '')}</select></div>
-          </div>
-          <div class="grid2">
-            <div class="field"><label>내담자</label><input type="text" data-el="visitor" value="${esc(keepEdit.visitor ?? l.visitor ?? '')}"></div>
-            <div class="field"><label>상담자</label><input type="text" data-el="counselor" value="${esc(keepEdit.counselor ?? l.counselor ?? '')}"></div>
-          </div>
-          <div class="field"><label>상담 내용</label><textarea data-el="summary" style="min-height:90px">${esc(keepEdit.summary ?? l.summary ?? '')}</textarea></div>
-          <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn ghost small" data-lcancel>취소</button><button class="btn small" data-lsave="${l.id}">수정 저장</button></div>
-        </div>` : `<div class="logitem">
+  // 3) 상담 기록 목록: 내가 기록을 "수정 중"이면 그 칸은 그대로 두고 나머지만 갱신
+  $('#cCount').textContent = `상담 기록 ${L.length}건`;
+  const list = $('#cList');
+  const editingBox = editLogId ? list.querySelector(`.logitem.editing[data-id="${editLogId}"]`) : null;
+  const itemHtml = (l, i) => `<div class="logitem" data-id="${l.id}">
           <div class="lh"><b>${i+1}차</b> ${esc(l.date||'')} · ${esc(l.consultType||'')} · 상담자 ${esc(l.counselor||'—')}${l.visitor?` · 내담자 ${esc(l.visitor)}`:''}${l.admissionWill?` <span class="pill gray">입학의지 ${esc(l.admissionWill)}</span>`:''}
             <span class="lact"><button class="btn ghost small" data-ledit="${l.id}">수정</button><button class="btn danger small" data-ldel="${l.id}">삭제</button></span></div>
-          <p>${esc(l.summary||'')}</p></div>`).join('') : '<p class="hint">아직 상담 기록이 없습니다.</p>'}</div>
-      </div>
-
-      <div class="newlog">
-        <p class="sec-title" style="margin:0">새 상담 쓰기</p>
-        <div class="grid3">
-          <div class="field"><label>상담유형</label><select data-nl="consultType">${opt(LOG_TYPE, val('consultType','전화'))}</select></div>
-          <div class="field"><label>상담날짜</label><input type="date" data-nl="date" value="${esc(val('date', today()))}"></div>
-          <div class="field"><label>입학의지</label><select data-nl="admissionWill">${opt(LOG_WILL, val('admissionWill', last.admissionWill||''))}</select></div>
-        </div>
-        <div class="grid2">
-          <div class="field"><label>내담자</label><input type="text" data-nl="visitor" value="${esc(val('visitor', last.visitor||''))}" placeholder="예: 학부모(모)"></div>
-          <div class="field"><label>상담자</label><input type="text" data-nl="counselor" value="${esc(val('counselor', last.counselor||''))}"></div>
-        </div>
-        <div class="field"><label>상담 내용</label><textarea data-nl="summary" style="min-height:90px">${esc(val('summary',''))}</textarea></div>
-        <div style="display:flex;justify-content:flex-end"><button class="btn" id="nlSave">상담 저장</button></div>
-      </div>
-    </div>`;
-  $('#cClose').onclick = closeCounsel;
-  m.querySelector('[data-dec]').onchange = e => setDecision(d.id, e.target.value);
-  $('#nlSave').onclick = () => saveLog(d);
-  m.querySelectorAll('[data-ledit]').forEach(b => b.onclick = () => { editLogId = b.dataset.ledit; drawCounsel(false); });
-  m.querySelectorAll('[data-lcancel]').forEach(b => b.onclick = () => { editLogId = null; drawCounsel(false); });
-  m.querySelectorAll('[data-lsave]').forEach(b => b.onclick = async () => {
-    const f = {};
-    m.querySelectorAll('[data-el]').forEach(el => f[el.dataset.el] = el.value.trim());
+          <p>${esc(l.summary||'')}</p></div>`;
+  const editHtml = (l, i) => `<div class="logitem editing" data-id="${l.id}">
+          <div class="lh"><b>${i+1}차 수정 중</b></div>
+          <div class="grid3">
+            <div class="field"><label>상담유형</label><select data-el="consultType">${opt(LOG_TYPE, l.consultType||'')}</select></div>
+            <div class="field"><label>상담날짜</label><input type="date" data-el="date" value="${esc(l.date||'')}"></div>
+            <div class="field"><label>입학의지</label><select data-el="admissionWill">${opt(LOG_WILL, l.admissionWill||'')}</select></div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>내담자</label><input type="text" data-el="visitor" value="${esc(l.visitor||'')}"></div>
+            <div class="field"><label>상담자</label><input type="text" data-el="counselor" value="${esc(l.counselor||'')}"></div>
+          </div>
+          <div class="field"><label>상담 내용</label><textarea data-el="summary" style="min-height:90px">${esc(l.summary||'')}</textarea></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn ghost small" data-lcancel>취소</button><button class="btn small" data-lsave="${l.id}">수정 저장</button></div>
+        </div>`;
+  if(!L.length){ list.innerHTML = '<p class="hint">아직 상담 기록이 없습니다.</p>'; return; }
+  if(editLogId && !L.some(l => l.id===editLogId)) editLogId = null;   // 수정 중이던 기록을 다른 분이 지운 경우
+  // 기존 "수정 중" 칸은 떼어 두었다가 같은 자리에 다시 끼운다 (입력 내용·커서 유지)
+  if(editingBox) editingBox.remove();
+  list.innerHTML = L.map((l, i) => l.id===editLogId && editingBox ? `<div data-slot="${l.id}"></div>` : l.id===editLogId ? editHtml(l, i) : itemHtml(l, i)).join('');
+  if(editingBox){
+    const slot = list.querySelector(`[data-slot="${editLogId}"]`);
+    if(slot) slot.replaceWith(editingBox);
+  }
+  list.querySelectorAll('[data-ledit]').forEach(b => b.onclick = () => { editLogId = b.dataset.ledit; drawCounsel(false); });
+  list.querySelectorAll('[data-lcancel]').forEach(b => b.onclick = () => { const box = b.closest('.logitem'); if(box) box.remove(); editLogId = null; drawCounsel(false); });
+  list.querySelectorAll('[data-lsave]').forEach(b => b.onclick = async () => {
+    const box = b.closest('.logitem'), f = {};
+    box.querySelectorAll('[data-el]').forEach(el => f[el.dataset.el] = el.value.trim());
     if(!f.summary){ alert('상담 내용을 입력해주세요.'); return; }
     if(!f.date){ alert('상담 날짜를 선택해주세요.'); return; }
     b.disabled = true; b.textContent = '저장 중...';
     try{
       await updateDoc(doc(db, LOGS, b.dataset.lsave), f);
-      editLogId = null; drawCounsel(false);
+      box.remove(); editLogId = null; drawCounsel(false);
     }catch(err){ alert('수정하지 못했습니다: ' + err.message); b.disabled = false; b.textContent = '수정 저장'; }
   });
-  m.querySelectorAll('[data-ldel]').forEach(b => b.onclick = async () => {
+  list.querySelectorAll('[data-ldel]').forEach(b => b.onclick = async () => {
     const l = logs.find(x => x.id===b.dataset.ldel);
     if(!confirm(`${l?.date||''} 상담 기록을 삭제할까요? 상담일지관리에서도 함께 지워집니다.`)) return;
     try{ await deleteDoc(doc(db, LOGS, b.dataset.ldel)); }
@@ -1098,6 +1135,7 @@ document.querySelectorAll('#trackSeg button').forEach(b => b.onclick = () => {
   view = b.dataset.v; document.querySelectorAll('#trackSeg button').forEach(x => x.classList.toggle('on', x===b)); render();
 });
 $('#searchInput').addEventListener('input', e => { search = e.target.value.trim(); render(); });
+$('#dropBtn').addEventListener('click', () => { showDropped = !showDropped; render(); });
 $('#decFilter').addEventListener('change', e => { decFilter = e.target.value; render(); });
 $('#sortSel').addEventListener('change', e => { sortMode = e.target.value; render(); });
 $('#genderFilter').addEventListener('change', e => { genderF = e.target.value; render(); });
