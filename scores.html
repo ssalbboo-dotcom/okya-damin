@@ -251,7 +251,10 @@
       <select id="sortSel">
         <option value="upload" selected>최근 업로드 순</option><option value="total">전형총점 높은 순</option><option value="recent">최근 입력 순</option><option value="name">이름 순</option>
       </select>
-      <input type="text" id="searchInput" placeholder="이름 · 중학교 검색">
+      <select id="searchField" title="검색할 항목">
+        <option value="all">전체 항목</option><option value="name">이름</option><option value="school">중학교</option><option value="region">지역</option>
+      </select>
+      <input type="text" id="searchInput" placeholder="이름 · 중학교 · 지역 검색">
       <button class="btn ghost small drop-btn" id="dropBtn" type="button">포기자</button>
     </div>
     <div class="filter-row">
@@ -483,7 +486,8 @@ const LOG_WILL = ['강함','상','중상','중','중하','하'];
 
 let scores = [], responses = [], logs = [];
 let view = 'all', search = '', decFilter = '', sortMode = 'upload';
-let showDropped = false;   // ‘포기자’ 목록 보기
+let showDropped = false;
+let searchField = 'all';   // 검색 대상: 전체/이름/중학교/지역   // ‘포기자’ 목록 보기
 let genderF = '', regionF = '', pctMin = null, pctMax = null, totMin = null, totMax = null;
 let editing = null;       // {id|null, d}
 let openCounsel = null;   // 상담기록 창에 열린 학생 id
@@ -615,7 +619,13 @@ function sortedList(){
   let list = items.filter(x => showDropped ? x.d.decision==='포기' : x.d.decision!=='포기');
   list = list.filter(x => view==='all' || x.d.track===view);
   if(decFilter) list = list.filter(x => decFilter==='none' ? !x.d.decision : x.d.decision===decFilter);
-  if(search) list = list.filter(x => (x.d.name||'').includes(search) || (x.d.school||'').includes(search));
+  if(search){
+    const has = v => String(v||'').includes(search);
+    list = list.filter(x => searchField==='name' ? has(x.d.name)
+      : searchField==='school' ? has(x.d.school)
+      : searchField==='region' ? has(x.d.region)
+      : has(x.d.name) || has(x.d.school) || has(x.d.region));
+  }
   if(genderF) list = list.filter(x => x.d.gender===genderF);
   if(regionF) list = list.filter(x => regionF==='__none' ? !String(x.d.region||'').trim() : String(x.d.region||'').trim()===regionF);
   if(pctMin!=null) list = list.filter(x => x.d.pct!=null && x.d.pct >= pctMin);
@@ -1135,6 +1145,11 @@ document.querySelectorAll('#trackSeg button').forEach(b => b.onclick = () => {
   view = b.dataset.v; document.querySelectorAll('#trackSeg button').forEach(x => x.classList.toggle('on', x===b)); render();
 });
 $('#searchInput').addEventListener('input', e => { search = e.target.value.trim(); render(); });
+$('#searchField').addEventListener('change', e => {
+  searchField = e.target.value;
+  $('#searchInput').placeholder = { all:'이름 · 중학교 · 지역 검색', name:'이름 검색', school:'중학교 검색', region:'지역 검색 (예: 창녕, 밀양)' }[searchField];
+  render();
+});
 $('#dropBtn').addEventListener('click', () => { showDropped = !showDropped; render(); });
 $('#decFilter').addEventListener('change', e => { decFilter = e.target.value; render(); });
 $('#sortSel').addEventListener('change', e => { sortMode = e.target.value; render(); });
@@ -1145,6 +1160,7 @@ $('#regionFilter').addEventListener('change', e => { regionF = e.target.value; r
 $('#resetFilter').onclick = () => {
   search = ''; decFilter = ''; genderF = ''; regionF = ''; pctMin = pctMax = totMin = totMax = null; view = 'all';
   ['#searchInput','#pctMin','#pctMax','#totMin','#totMax'].forEach(x => $(x).value = '');
+  searchField = 'all'; $('#searchField').value = 'all'; $('#searchInput').placeholder = '이름 · 중학교 · 지역 검색';
   $('#decFilter').value = ''; $('#genderFilter').value = '';
   document.querySelectorAll('#trackSeg button').forEach(x => x.classList.toggle('on', x.dataset.v==='all'));
   render();
