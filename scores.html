@@ -644,10 +644,12 @@ function decSelect(id, v){
 }
 function fillRegions(){
   const sel = $('#regionFilter');
-  const regions = [...new Set(scores.map(d => String(d.region||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
-  const hasEmpty = scores.some(d => !String(d.region||'').trim());
+  // 지금 보는 목록(기본 목록 또는 포기자 목록)의 학생만 세어야 숫자와 실제 표시 인원이 맞는다
+  const pool = scores.filter(d => showDropped ? d.decision==='포기' : d.decision!=='포기');
+  const regions = [...new Set(pool.map(d => String(d.region||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+  const hasEmpty = pool.some(d => !String(d.region||'').trim());
   const cur = regionF;
-  sel.innerHTML = '<option value="">지역 전체</option>' + regions.map(r => `<option value="${esc(r)}">${esc(r)} (${scores.filter(d=>String(d.region||'').trim()===r).length})</option>`).join('')
+  sel.innerHTML = '<option value="">지역 전체</option>' + regions.map(r => `<option value="${esc(r)}">${esc(r)} (${pool.filter(d=>String(d.region||'').trim()===r).length})</option>`).join('')
     + (hasEmpty ? '<option value="__none">지역 미기재</option>' : '');
   sel.value = (cur==='__none' && hasEmpty) || regions.includes(cur) ? cur : '';
   regionF = sel.value;
