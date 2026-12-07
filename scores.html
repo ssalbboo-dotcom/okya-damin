@@ -699,7 +699,7 @@ function render(){
   $('#listWrap').innerHTML = note + `<div class="table-scroll"><table class="list">
     <thead><tr><th style="text-align:center">순번</th><th class="col-upload">업로드날짜</th><th class="center">이름</th><th class="center">성별</th><th class="center">전형구분</th><th>중학교</th><th class="col-region">지역</th><th>학생 연락처</th><th>학부모 연락처</th>
       <th class="num">석차백분위</th><th class="num">백분위총점</th><th class="num">지정과목</th><th class="num">전형총점</th>
-      <th>확정여부</th><th>상태</th><th>상담기록</th><th class="center">문자확인</th></tr></thead>
+      <th>확정여부</th><th class="center">접수안내</th><th>상태</th><th>상담기록</th><th class="center">문자확인</th></tr></thead>
     <tbody>${list.map(({d,c},i) => {
       const st = [];
       st.push(d.checked ? '<span class="pill pass">검토 완료</span>' : '<span class="pill gray">미검토</span>');
@@ -715,6 +715,7 @@ function render(){
         <td class="num">${d.pct==null?'—':fmt(d.pct)}</td>
         <td class="num">${fmt(c.naesin)}</td><td class="num">${fmt(c.desig)}</td><td class="num total">${fmt(c.total)}</td>
         <td>${decSelect(d.id, d.decision||'')}</td>
+        <td class="center"><button class="sms-btn ${d.guideSent?'on':''}" data-guide="${d.id}" title="${d.guideSent?'접수 안내함 · 누르면 X로':'접수 안내 안 함 · 누르면 O로'}">${d.guideSent?'O':'X'}</button></td>
         <td>${st.join('')}</td>
         <td><button class="btn ghost small" data-counsel="${d.id}">보기${n?` (${n})`:''}</button></td>
         <td class="center"><button class="sms-btn ${d.smsSent?'on':''}" data-sms="${d.id}" title="${d.smsSent?'문자 보냄 · 누르면 X로':'문자 안 보냄 · 누르면 O로'}">${d.smsSent?'O':'X'}</button></td></tr>`;
@@ -726,6 +727,15 @@ function render(){
   });
   $('#listWrap').querySelectorAll('[data-dec]').forEach(sel => sel.onchange = () => setDecision(sel.dataset.dec, sel.value));
   // 문자확인: 누를 때마다 X ↔ O
+  // 접수안내: 누를 때마다 X ↔ O
+  $('#listWrap').querySelectorAll('[data-guide]').forEach(btn => btn.onclick = async e => {
+    e.stopPropagation();
+    const d = scores.find(x => x.id === btn.dataset.guide); if(!d) return;
+    const v = !d.guideSent;
+    btn.disabled = true;
+    try{ await updateDoc(doc(db, SCORES, d.id), { guideSent: v, guideAt: v ? serverTimestamp() : null, updatedAt: serverTimestamp() }); }
+    catch(err){ alert('접수안내를 저장하지 못했습니다: ' + err.message); btn.disabled = false; }
+  });
   $('#listWrap').querySelectorAll('[data-sms]').forEach(btn => btn.onclick = async e => {
     e.stopPropagation();
     const d = scores.find(x => x.id === btn.dataset.sms); if(!d) return;
@@ -1175,7 +1185,7 @@ $('#exportBtn').onclick = () => {
     const o = { '순번':i+1, '업로드날짜':d.uploadDate||'', '이름':d.name, '성별':d.gender||'', '중학교':d.school||'', '지역':d.region||'',
       '학생 연락처':d.studentPhone||'', '학부모 연락처':d.guardianPhone||'',
       '석차백분위':d.pct??'', '백분위총점':c.naesin??'', '지정과목':c.desig??'', '전형총점':c.total??'',
-      '확정여부':d.decision||'', '상태':d.checked?'검토 완료':'미검토', '상담 횟수':logsOf(d).length||'', '문자확인':d.smsSent?'O':'X',
+      '확정여부':d.decision||'', '접수안내':d.guideSent?'O':'X', '상태':d.checked?'검토 완료':'미검토', '상담 횟수':logsOf(d).length||'', '문자확인':d.smsSent?'O':'X',
       '전형':d.track+'전형', '구분':d.type==='검정고시'?'검정고시':'중학교' };
     SEMS.forEach(s => SUBJ.forEach(k => o[`${s} ${k}`] = eg[s]?.[k] || ''));
     o['자유학기'] = SEMS.filter(s => d.free?.[s]).join(', ');
