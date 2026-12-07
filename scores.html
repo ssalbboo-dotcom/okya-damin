@@ -613,7 +613,8 @@ function importCandidates(name){
 }
 
 // ---------- 목록 ----------
-function sortedList(){
+// 검색·필터 조건 적용 (skipRegion: 지역 목록 숫자를 셀 때는 지역 조건만 빼고 적용)
+function filterItems(skipRegion){
   const items = scores.map(d => ({ d, c: calc(d) }));
   // 포기한 학생은 기본 목록에서 빼고, ‘포기자’ 버튼을 눌렀을 때만 따로 보여준다
   let list = items.filter(x => showDropped ? x.d.decision==='포기' : x.d.decision!=='포기');
@@ -627,11 +628,15 @@ function sortedList(){
       : has(x.d.name) || has(x.d.school) || has(x.d.region));
   }
   if(genderF) list = list.filter(x => x.d.gender===genderF);
-  if(regionF) list = list.filter(x => regionF==='__none' ? !String(x.d.region||'').trim() : String(x.d.region||'').trim()===regionF);
+  if(regionF && !skipRegion) list = list.filter(x => regionF==='__none' ? !String(x.d.region||'').trim() : String(x.d.region||'').trim()===regionF);
   if(pctMin!=null) list = list.filter(x => x.d.pct!=null && x.d.pct >= pctMin);
   if(pctMax!=null) list = list.filter(x => x.d.pct!=null && x.d.pct <= pctMax);
   if(totMin!=null) list = list.filter(x => x.c.total!=null && x.c.total >= totMin);
   if(totMax!=null) list = list.filter(x => x.c.total!=null && x.c.total <= totMax);
+  return list;
+}
+function sortedList(){
+  const list = filterItems(false);
   const ms = d => d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
   if(sortMode==='name') list.sort((a,b) => String(a.d.name||'').localeCompare(String(b.d.name||''),'ko'));
   else if(sortMode==='recent') list.sort((a,b) => ms(b.d)-ms(a.d));
@@ -644,14 +649,16 @@ function decSelect(id, v){
 }
 function fillRegions(){
   const sel = $('#regionFilter');
-  // 지금 보는 목록(기본 목록 또는 포기자 목록)의 학생만 세어야 숫자와 실제 표시 인원이 맞는다
-  const pool = scores.filter(d => showDropped ? d.decision==='포기' : d.decision!=='포기');
+  // 지금 걸린 조건(전형·확정여부·성별·검색·구간 등, 지역 제외)에 맞는 학생만 센다 → 표시 인원과 숫자가 같음
+  const pool = filterItems(true).map(x => x.d);
   const regions = [...new Set(pool.map(d => String(d.region||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
   const hasEmpty = pool.some(d => !String(d.region||'').trim());
   const cur = regionF;
-  sel.innerHTML = '<option value="">지역 전체</option>' + regions.map(r => `<option value="${esc(r)}">${esc(r)} (${pool.filter(d=>String(d.region||'').trim()===r).length})</option>`).join('')
-    + (hasEmpty ? '<option value="__none">지역 미기재</option>' : '');
-  sel.value = (cur==='__none' && hasEmpty) || regions.includes(cur) ? cur : '';
+  // 지금 고른 지역이 다른 조건 때문에 0명이 되어도 선택은 유지 (0)으로 표시
+  if(regionF && regionF!=='__none' && !regions.includes(regionF)) regions.push(regionF);
+  sel.innerHTML = `<option value="">지역 전체 (${pool.length})</option>` + regions.map(r => `<option value="${esc(r)}">${esc(r)} (${pool.filter(d=>String(d.region||'').trim()===r).length})</option>`).join('')
+    + (hasEmpty || cur==='__none' ? `<option value="__none">지역 미기재 (${pool.filter(d=>!String(d.region||'').trim()).length})</option>` : '');
+  sel.value = cur==='__none' || regions.includes(cur) ? cur : '';
   regionF = sel.value;
 }
 // 위쪽 전체/일반전형/지역전형 버튼에 따라 그 전형 학생만 계산 (검색 조건과는 무관)
